@@ -68,32 +68,6 @@ The Temporal UI at http://localhost:8233 shows actual workflow executions with f
 
 ![Temporal UI](docs/screenshots/temporal-ui-complete.png)
 
-### 6. The Workflow viewscreen (`reinvent-example/`)
-
-A second, standalone web app: the phone on the left and the order's Workflow timeline on
-the right, which loads the new Workflow each time an order is placed. Two console buttons
-stand in for the kitchen display: **Reconnect store** ends the store-offline retries and
-**Mark ready** sends the `order_ready` Signal. It uses the same backend and Workers as the
-main app and lives under `/_reinvent_example/`.
-
-The timeline is an iframe of the Temporal UI, which only allows framing from its own origin
-(`X-Frame-Options: SAMEORIGIN`). On the hosted demo the platform serves the namespace's
-public, read-only Temporal UI on the demo's own host, so the timeline appears in place.
-Locally the dev server's UI on `:8233` is another origin, so the viewscreen shows a link
-instead.
-
-On the hosted demo the viewscreen loads the Temporal UI when the page opens, on the
-namespace's newest run, behind the empty state. Each order then switches the loaded UI to
-the new Workflow in place, in about a second, where a fresh load took 6 to 16 seconds. It
-waits for the UI to finish rendering first, since a switch before that is a full reload, and
-goes by way of the namespace's schedules page: the UI's run page only starts its 10-second
-refresh of pending activities, which is where retry attempts come from, when it mounts, so a
-direct run-to-run switch would never show a retry. The
-UI's sidebar starts collapsed (its own `navOpen` setting), and an injected stylesheet hides
-its side, top and bottom bars; the selectors are temporalio/ui 2.58.1's, the version the
-platform pins. − and + scale the frame (100 to 160%), remembered per browser. `docker compose up --build reinvent-example` serves it at
-http://localhost:5175/_reinvent_example/.
-
 ## Settings
 
 Click the path button at the top right (it shows the current architecture and failure scenario) to configure:
@@ -144,7 +118,6 @@ The code view opens on the active worker's language, with a tab per language to 
 ```
 ├── frontend/             # React + Vite + TypeScript + Tailwind
 │   └── src/data/         # Language-specific code definitions for the code viewer
-├── reinvent-example/     # Workflow viewscreen: phone + framed timeline, /_reinvent_example/
 ├── backend/              # FastAPI + mock services (always Python)
 ├── workflows/
 │   ├── python/           # Python worker — temporalio SDK
