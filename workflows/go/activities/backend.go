@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 )
 
-// BackendClient communicates with the FastAPI backend's internal API
+// BackendClient communicates with the backend's internal API
 // for failure state checks, SSE event push, and store order registration.
 type BackendClient struct {
 	BaseURL    string
@@ -18,20 +21,37 @@ type BackendClient struct {
 
 func NewBackendClient(baseURL string) *BackendClient {
 	return &BackendClient{
-		BaseURL: baseURL,
+		BaseURL: strings.TrimRight(baseURL, "/"),
 		HTTPClient: &http.Client{
 			Timeout: 5 * time.Second,
+			Transport: &http.Transport{
+				MaxIdleConns:        100,
+				MaxIdleConnsPerHost: 100,
+				IdleConnTimeout:     90 * time.Second,
+			},
 		},
 	}
 }
 
-// ShouldFail checks whether a step should fail based on the backend's current failure scenario.
-func (c *BackendClient) ShouldFail(ctx context.Context, step string) bool {
-	resp, err := c.HTTPClient.Get(fmt.Sprintf("%s/api/internal/should-fail/%s", c.BaseURL, step))
+// ShouldFail checks whether a step should fail based on the order's session failure scenario.
+func (c *BackendClient) ShouldFail(ctx context.Context, step, orderID string) bool {
+	endpoint := fmt.Sprintf("%s/api/internal/should-fail/%s", c.BaseURL, url.PathEscape(step))
+	if orderID != "" {
+		endpoint += "?order_id=" + url.QueryEscape(orderID)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return false
 	}
-	defer resp.Body.Close()
+
+	resp, err := c.HTTPClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	var result struct {
 		ShouldFail bool `json:"should_fail"`
@@ -49,7 +69,7 @@ func (c *BackendClient) EmitEvent(ctx context.Context, event OrderEvent) error {
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/api/internal/events", c.BaseURL), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/api/internal/events", c.BaseURL), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -59,7 +79,10 @@ func (c *BackendClient) EmitEvent(ctx context.Context, event OrderEvent) error {
 	if err != nil {
 		return nil // best effort
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
 	return nil
 }
 
@@ -70,7 +93,7 @@ func (c *BackendClient) RegisterStoreOrder(ctx context.Context, orderID string, 
 		return err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("%s/api/internal/store-orders/%s", c.BaseURL, orderID), bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, fmt.Sprintf("%s/api/internal/store-orders/%s", c.BaseURL, url.PathEscape(orderID)), bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -80,7 +103,10 @@ func (c *BackendClient) RegisterStoreOrder(ctx context.Context, orderID string, 
 	if err != nil {
 		return nil // best effort
 	}
-	defer resp.Body.Close()
+	defer func() {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}()
 	return nil
 }
 

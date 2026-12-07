@@ -22,9 +22,10 @@ func OrderWorkflow(ctx workflow.Context, orderInput map[string]interface{}) (res
 	orderID, _ := orderInput["order_id"].(string)
 
 	// Build typed input from the generic map
+	total, _ := orderInput["total"].(float64)
 	input := activities.OrderInput{
 		OrderID: orderID,
-		Total:   orderInput["total"].(float64),
+		Total:   total,
 	}
 	if items, ok := orderInput["items"].([]interface{}); ok {
 		for _, item := range items {
@@ -32,6 +33,11 @@ func OrderWorkflow(ctx workflow.Context, orderInput map[string]interface{}) (res
 				input.Items = append(input.Items, m)
 			}
 		}
+	}
+
+	kitchenWait := KitchenWaitTimeout
+	if secs, ok := orderInput["kitchen_wait_timeout_seconds"].(float64); ok && secs > 0 {
+		kitchenWait = time.Duration(secs * float64(time.Second))
 	}
 
 	// Default activity options
@@ -124,7 +130,7 @@ func OrderWorkflow(ctx workflow.Context, orderInput map[string]interface{}) (res
 
 	// Step 6: Wait for order ready signal (human in the loop)
 	status = "preparing"
-	if _, err = workflow.AwaitWithTimeout(ctx, KitchenWaitTimeout, func() bool { return orderReady }); err != nil {
+	if _, err = workflow.AwaitWithTimeout(ctx, kitchenWait, func() bool { return orderReady }); err != nil {
 		return
 	}
 

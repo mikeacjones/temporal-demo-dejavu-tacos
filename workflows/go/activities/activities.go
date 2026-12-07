@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"go.temporal.io/sdk/activity"
 )
 
@@ -50,7 +51,7 @@ func (a *Activities) ValidateOrder(ctx context.Context, input OrderInput) (map[s
 	a.emit(ctx, input.OrderID, "validate_order", "running")
 
 	time.Sleep(200 * time.Millisecond)
-	if a.Backend.ShouldFail(ctx, "validate_order") {
+	if a.Backend.ShouldFail(ctx, "validate_order", input.OrderID) {
 		info := activity.GetInfo(ctx)
 		a.emit(ctx, input.OrderID, "validate_order", "retrying", withAttempt(int(info.Attempt), 3), withError("Order validation failed"))
 		return nil, fmt.Errorf("order validation failed")
@@ -74,7 +75,7 @@ func (a *Activities) ValidateStore(ctx context.Context, input OrderInput) (map[s
 	a.emit(ctx, input.OrderID, "validate_store", "running")
 
 	time.Sleep(300 * time.Millisecond)
-	if a.Backend.ShouldFail(ctx, "validate_store") {
+	if a.Backend.ShouldFail(ctx, "validate_store", input.OrderID) {
 		info := activity.GetInfo(ctx)
 		a.emit(ctx, input.OrderID, "validate_store", "retrying", withAttempt(int(info.Attempt), 3), withError("Unable to reach store"))
 		return nil, fmt.Errorf("unable to reach store — connection refused")
@@ -91,13 +92,13 @@ func (a *Activities) AuthorizePayment(ctx context.Context, input OrderInput) (ma
 	a.emit(ctx, input.OrderID, "authorize_payment", "running")
 
 	time.Sleep(500 * time.Millisecond)
-	if a.Backend.ShouldFail(ctx, "authorize_payment") {
+	if a.Backend.ShouldFail(ctx, "authorize_payment", input.OrderID) {
 		info := activity.GetInfo(ctx)
 		a.emit(ctx, input.OrderID, "authorize_payment", "retrying", withAttempt(int(info.Attempt), 3), withError("Payment gateway timeout"))
 		return nil, fmt.Errorf("payment gateway timeout — connection refused")
 	}
 
-	authID := fmt.Sprintf("auth_%d", time.Now().UnixMilli()%100000000)
+	authID := "auth_" + uuid.NewString()[:8]
 	a.emit(ctx, input.OrderID, "authorize_payment", "completed",
 		withDetail(fmt.Sprintf("Hold placed: $%.2f (auth: %s)", input.Total, authID)))
 
@@ -118,7 +119,7 @@ func (a *Activities) SubmitToStore(ctx context.Context, input OrderInput) (map[s
 	a.emit(ctx, input.OrderID, "submit_to_store", "running", withAttempt(int(info.Attempt), 10))
 
 	time.Sleep(500 * time.Millisecond)
-	if a.Backend.ShouldFail(ctx, "submit_to_store") {
+	if a.Backend.ShouldFail(ctx, "submit_to_store", input.OrderID) {
 		a.emit(ctx, input.OrderID, "submit_to_store", "retrying",
 			withAttempt(int(info.Attempt), 10),
 			withError("Store connectivity lost — Bob accidentally unplugged the ethernet"))
